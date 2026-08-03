@@ -1,0 +1,182 @@
+{
+  "name": "Snooze Listener V3.3: Chatwoot -> WhatsApp (Voz)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chatwoot-agent-action",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -704,
+        112
+      ],
+      "id": "0c32b1c6-718a-46ad-be38-8762ad5c8cb0",
+      "name": "Webhook: Chatwoot Message",
+      "webhookId": "c0e5c88d-6190-4651-8461-438f20ff34f3"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.message_type }}",
+              "rightValue": "outgoing",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "7218ff9b-bba7-4d1b-9ab4-9b82334be0ba"
+            },
+            {
+              "leftValue": "={{ $json.body.private }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "a98e3405-f553-4d82-9f7d-e9f4934679f6"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -496,
+        112
+      ],
+      "id": "68bd6f49-73e6-40db-9a8a-a90bf5f0c4a7",
+      "name": "Filter: Is Human Agent?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const phone = $json.body.conversation.meta.sender.phone_number.replace('+', '');\nconst mensaje = $json.body.content;\nreturn { telefono: phone, mensaje: mensaje };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        112
+      ],
+      "id": "5645da37-be9d-4ab2-8b90-ff34fcd7bcc3",
+      "name": "JS: Clean Data"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads \nSET is_snoozed = true, ultima_interaccion_humana = CURRENT_TIMESTAMP \nWHERE wa_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $json.telefono }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        208
+      ],
+      "id": "b29b597a-943c-4da7-b969-53a9c116307f",
+      "name": "DB: Update Snooze",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "965476829981117",
+        "recipientPhoneNumber": "={{ $node[\"JS: Clean Data\"].json[\"telefono\"] }}",
+        "textBody": "={{ $node[\"JS: Clean Data\"].json[\"mensaje\"] }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        208
+      ],
+      "id": "e51f9488-f785-447e-b586-dad2a64422d0",
+      "name": "Send message",
+      "webhookId": "8425167b-44a7-4b86-9ff7-f9cbba6c50c1",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "wGQTILIDMVnTkaHx",
+          "name": "WhatsApp account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook: Chatwoot Message": {
+      "main": [
+        [
+          {
+            "node": "Filter: Is Human Agent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Is Human Agent?": {
+      "main": [
+        [
+          {
+            "node": "JS: Clean Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JS: Clean Data": {
+      "main": [
+        [
+          {
+            "node": "DB: Update Snooze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Update Snooze": {
+      "main": [
+        [
+          {
+            "node": "Send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "06e499de-7877-438c-927e-33149abb4d35",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c904f7217bc536de86fa633a5f7763dcce9431866b18be150bc507ee57c076b0"
+  },
+  "id": "65z9xFks7yh2Ki88sogz_",
+  "tags": []
+}

@@ -1,0 +1,147 @@
+{
+  "name": "Chatwoot Listener: Reset Bot.",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chatwoot-reset-status",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "fd56bfcb-dfb3-40d6-83b7-77b538057dc5",
+      "name": "Webhook: Chatwoot Events",
+      "webhookId": "8d2b3ddb-4920-425c-9050-c09c3585565d"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-event",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "conversation_status_changed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-status",
+              "leftValue": "={{ $json.body.status }}",
+              "rightValue": "resolved",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "8a2c311b-a842-4705-b466-a3799f4a7525",
+      "name": "Filter: Is Resolved?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extraer y limpiar el teléfono\nlet phone = $json.body.meta.sender.phone_number || '';\nphone = phone.replace('+', '');\n\nreturn { json: { telefono: phone } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "32ac8d6a-10b0-43ac-bdd8-a673e6283242",
+      "name": "JS: Clean Phone"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET is_snoozed = false WHERE wa_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $json.telefono }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        672,
+        0
+      ],
+      "id": "67444e48-86fe-413d-bffe-d77e3e34af8b",
+      "name": "DB: Wake Up Bot",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook: Chatwoot Events": {
+      "main": [
+        [
+          {
+            "node": "Filter: Is Resolved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Is Resolved?": {
+      "main": [
+        [
+          {
+            "node": "JS: Clean Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JS: Clean Phone": {
+      "main": [
+        [
+          {
+            "node": "DB: Wake Up Bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "fc1aedc9-2696-4787-a817-2b91196712c3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c904f7217bc536de86fa633a5f7763dcce9431866b18be150bc507ee57c076b0"
+  },
+  "id": "D-iC8hlvUzxd-wDadvLUJ",
+  "tags": []
+}

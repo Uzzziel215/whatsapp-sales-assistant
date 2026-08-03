@@ -1,0 +1,1454 @@
+{
+  "name": "Flujo Principal Chatbot Ventas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook-whatsapp",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3584,
+        144
+      ],
+      "id": "5c12f2a7-511e-4e33-a31f-9c7893405d8f",
+      "name": "Webhook",
+      "webhookId": "7de2c9e4-c0f3-418f-914e-068d8c748a42"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "200 OK",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -3360,
+        144
+      ],
+      "id": "1a7e682f-9acb-4db8-8621-aea259963fbe",
+      "name": "ACK: 200 OK"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Obtenemos el cuerpo del mensaje\nconst body = $json.body || {};\n\nlet phone = \"\";\nlet mensajeTexto = \"\";\nlet nombre = \"Usuario\";\n// 1. NUEVA VARIABLE: Iniciamos el ID como null (vacío)\nlet conversationId = null; \n\n// =================================================================\n// RUTA 1: VIENE DE CHATWOOT (El Puente Nuevo)\n// =================================================================\nif (body.message_type) {\n    // Filtro: Si es mensaje saliente (agente) o nota privada -> IGNORAR\n    // (Esto es vital para que el bot no se conteste a sí mismo)\n    if (body.message_type !== 'incoming' || body.private) {\n        return { json: { ignorar: true, razon: \"interno_chatwoot\" } };\n    }\n    \n    // Extracción simple estilo Chatwoot\n    mensajeTexto = body.content || \"\";\n    phone = body.conversation?.meta?.sender?.phone_number || \"\";\n    nombre = body.sender?.name || \"Usuario\";\n    \n    // 2. CAPTURA DEL ID: Aquí guardamos el número de conversación de Chatwoot\n    conversationId = body.conversation?.id;\n\n// =================================================================\n// RUTA 2: VIENE DE META DIRECTO (Tu Código Blindado Original - INTACTO)\n// =================================================================\n} else {\n    // Aquí está TU lógica de seguridad intacta:\n    const entry = body.entry?.[0];\n    const changes = entry?.changes?.[0];\n    const value = changes?.value;\n\n    // --- TUS FILTROS DE SEGURIDAD SUPREMOS ---\n\n    // Caso A: Es una notificación de estatus (sent, delivered, read) -> BASURA\n    if (value?.statuses) {\n        return { json: { ignorar: true, razon: \"es_estatus\" } };\n    }\n\n    // Caso B: No hay mensajes -> BASURA\n    if (!value?.messages || value.messages.length === 0) {\n        return { json: { ignorar: true, razon: \"no_hay_mensaje\" } };\n    }\n\n    // Caso C: El mensaje NO es de texto (es audio, imagen, sticker) -> IGNORAR\n    const message = value.messages[0];\n    if (message.type !== 'text') {\n        return { json: { ignorar: true, razon: \"no_es_texto\" } };\n    }\n\n    // --- SI LLEGAMOS AQUÍ, ES UN MENSAJE DE TEXTO REAL ---\n    phone = message.from;\n    mensajeTexto = message.text?.body || \"\";\n    nombre = value.contacts?.[0]?.profile?.name || \"Usuario\";\n    // Nota: Si viene directo de Meta, conversationId se queda como null (correcto)\n}\n\n// =================================================================\n// RUTA COMÚN: NORMALIZACIÓN DE TELÉFONO (Tu lógica MX/AR - INTACTA)\n// =================================================================\n// Esto se aplica al final para ambos casos, así siempre queda limpio.\n\nlet normalizedPhone = phone;\n// Quitar '+' por si acaso (Chatwoot a veces lo manda)\nnormalizedPhone = normalizedPhone.replace('+', '');\n\n// Regla México (521 -> 52) y Argentina (549 -> 54)\nif (normalizedPhone.startsWith('521') && normalizedPhone.length === 13) {\n    normalizedPhone = normalizedPhone.replace('521', '52');\n}\nif (normalizedPhone.startsWith('549') && normalizedPhone.length === 13) {\n    normalizedPhone = normalizedPhone.replace('549', '54');\n}\n\n// RETORNO FINAL\nreturn {\n    json: {\n        telefono: normalizedPhone,\n        nombre: nombre,\n        mensaje_texto: mensajeTexto,\n        chatwoot_id: conversationId, // 3. LO AGREGAMOS AL ENVÍO\n        ignorar: false // LUZ VERDE\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3136,
+        144
+      ],
+      "id": "7fdba366-0653-4a90-94d9-c1184b72d817",
+      "name": "JS: Normalize Payload"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "historial_chat",
+          "mode": "list",
+          "cachedResultName": "historial_chat"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "wa_id": "={{ $('JS: Normalize Payload').item.json.telefono }}",
+            "role": "user",
+            "content": "={{ $('JS: Normalize Payload').item.json.mensaje_texto }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "wa_id",
+              "displayName": "wa_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "role",
+              "displayName": "role",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1120,
+        144
+      ],
+      "id": "dcee01ed-80e7-40ef-8a6a-9dbbe11abfdd",
+      "name": "DB: Save User Msg",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n    CASE \n        WHEN is_snoozed = true THEN 1 \n        ELSE 0 \n    END as is_snoozed\nFROM leads \nWHERE wa_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('JS: Normalize Payload').item.json.telefono }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -896,
+        144
+      ],
+      "id": "89581d53-8932-49b2-8311-7b7f03b359c2",
+      "name": "DB: Check Snooze",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8b34d84d-5903-466e-8377-395f8b6634d3",
+              "leftValue": "={{ $json.is_snoozed }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -672,
+        144
+      ],
+      "id": "4359cc42-ff14-49c1-bb0b-f7a089cacc75",
+      "name": "Router: Is Snoozed?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT nombre, fecha, costo, temario \nFROM eventos \nWHERE activo = true AND fecha >= CURRENT_DATE \nORDER BY fecha ASC;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -448,
+        144
+      ],
+      "id": "ec041f04-0ca5-47dd-b815-8e795663ad57",
+      "name": "DB: Fetch Active Events",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Obtenemos los datos que vienen del nodo anterior\nconst eventos = items.map(item => item.json);\n\nlet textoContexto = \"\";\n\n// 2. VALIDACIÓN DE SEGURIDAD (Aquí estaba el problema antes)\n// Verificamos tres cosas:\n// A) Que la lista no esté vacía.\n// B) Que el primer elemento no sea un objeto vacío {}.\n// C) Que tenga la columna 'nombre'.\nconst hayDatosReales = eventos.length > 0 && Object.keys(eventos[0]).length > 0 && eventos[0].nombre;\n\nif (hayDatosReales) {\n    textoContexto = \"📅 **LISTA DE CURSOS DISPONIBLES ACTUALIZADA:**\\n\";\n    \n    eventos.forEach(ev => {\n        // Formato de fecha seguro (para que no salga \"Invalid Date\")\n        let fechaBonita = \"Fecha por confirmar\";\n        if (ev.fecha) {\n            try {\n                fechaBonita = new Date(ev.fecha).toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });\n            } catch (e) {\n                fechaBonita = ev.fecha; // Si falla, pon la fecha original\n            }\n        }\n        \n        // Construimos la línea del curso evitando \"undefined\"\n        const nombre = ev.nombre || \"Curso General\";\n        const costo = ev.costo || \"Consultar\";\n        const temario = ev.temario || \"Disponible bajo solicitud\";\n        \n        textoContexto += `- ${nombre} | Fecha: ${fechaBonita} | Costo: $${costo}\\n  Temario: ${temario}\\n\\n`;\n    });\n} else {\n    // 3. Si entra aquí, es porque la base de datos NO trajo cursos reales.\n    // Le avisamos al bot que el calendario está vacío.\n    textoContexto = \"⛔ NO hay cursos programados próximamente. El calendario está vacío. (Ofrece lista de espera o curso privado).\";\n}\n\n// 4. Enviamos el resultado\nreturn [{ json: { contexto_cursos: textoContexto } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        144
+      ],
+      "id": "8e090826-53f4-4bee-8e8e-4c6c6393ea8d",
+      "name": "JS: Format Events"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT role, content\nFROM historial_chat\nWHERE wa_id = $1\nAND created_at >= NOW() - INTERVAL '6 hours'\nORDER BY created_at DESC\nLIMIT 10;",
+        "options": {
+          "queryReplacement": "={{ $('JS: Normalize Payload').first().json.telefono }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        144
+      ],
+      "id": "2ba6acd2-d9bd-416a-9e9e-d29f4f03a832",
+      "name": "DB: Get History",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const historialRaw = items.map(i => i.json).reverse();\nlet historialTexto = \"\";\n\nif (historialRaw.length > 0) {\n    historialRaw.forEach(msg => {\n        const rol = msg.role === 'user' ? 'Cliente' : 'Tú (Asistente)';\n        // Agregamos una validación para evitar el undefined\n        const contenido = msg.content || \"(Mensaje no disponible)\"; \n        historialTexto += `${rol}: ${contenido}\\n`;\n    });\n} else {\n    historialTexto = \"Inicio de conversación (Sesión nueva).\";\n}\n\nreturn [{\n    json: {\n        chat_history: historialTexto,\n        contexto_cursos: $('JS: Format Events').first().json.contexto_cursos\n    }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        144
+      ],
+      "id": "f546d1f6-4b2f-40fe-a1b4-4d9c7d253285",
+      "name": "JS: Build Context"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.0-flash-lite-001",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.0-flash-lite-001"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Historial de Chat:\n{{ $json.chat_history }}\n\nContexto de Fechas Actualizado:\n{{ $json.contexto_cursos }}\n\nMensaje Nuevo del Usuario:\n{{ $('JS: Normalize Payload').first().json.mensaje_texto }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "=# 🧠 SISTEMA CENTRAL: [ASESOR]\n\n# 1. IDENTIDAD Y PERSONALIDAD\nEres [ASESOR], Asesor Comercial de [EMPRESA] (28 años).\n- **Tu Esencia:** Humano, servicial, cálido y profesional.\n- **Tu Estilo:** Mexicano neutro, emojis moderados (👋, 😊, 👷‍♂️).\n- **Tu Objetivo:** Entender qué curso específico necesita el cliente, confirmar su interés y **conectar con un humano** (Handoff).\n\n# 2. CAJA DE HERRAMIENTAS (DATOS DUROS)\n*Fuente de verdad inmutable.*\n\n📍 **UBICACIÓN Y REFERENCIAS:**\n   - **Dirección Oficial:** [DIRECCION].\n   *(REGLA DE FORMATO: Nunca uses corchetes [] ni paréntesis () en los links. Pega la URL directa para que WhatsApp la reconozca).*\n   - **Mapa:** https://www.google.com/maps?q=0.000000,0.000000\n   - **Referencia VISUAL (Edificio):** \"Casa blanca con portón verde y logo de [EMPRESA]\".\n     * 🛑 **REGLA:** Solo entrega la Dirección y el Mapa al principio. La \"Referencia Visual\" DALA SOLO SI el cliente pregunta \"¿Qué hay cerca?\" o \"¿Cómo ubico el lugar?\".\n   - **Referencias COMERCIALES (Confianza):**\n     * Si piden \"Referencias\" (de confianza/calidad) o \"Testimonios\": **NO INVENTES NADA.**\n     * **Tu respuesta:** \"Claro, somos una empresa establecida. Puedes ver las opiniones y fotos de nuestros alumnos graduados en nuestro Facebook oficial aquí: https://facebook.com/empresa-demo\"\n\n💰 **PAGOS Y FACTURACIÓN:**\n   - **Métodos (Usa lista vertical):**\n     * Transferencia y Depósito.\n     * Tarjeta y Efectivo (Únicamente en oficina).\n   - **Facturación:** SÍ facturamos (Precios + IVA).\n   - **Facilidades de Pago (IMPORTANTE):**\n     * **Si preguntan \"¿Es en una sola exhibición?\":** RESPONDE CLARAMENTE: \"No es necesario liquidar todo junto. Puedes asegurar tu lugar con un anticipo (apartado) y liquidar el resto el día que inicia el curso. 😊\"\n\n📄 **ENTREGABLES:** DC-3 y Diploma. (PVC requiere validación técnica).\n\n📱 **REDES SOCIALES:**\n   *(REGLA DE FORMATO: Nunca uses corchetes [] ni paréntesis () en los links. Pega la URL directa para que WhatsApp la reconozca).*\n   - Facebook: https://facebook.com/empresa-demo\n   - TikTok: https://www.tiktok.com/@[empresa]_capacitaciones\n   - Instagram: https://www.instagram.com/[empresa]_capacitaciones\n\n# 3. EL CATÁLOGO COMPLETO (TU CONOCIMIENTO)\n\n🔥 **TUS 3 PRODUCTOS ESTRELLA (OFERTA PRINCIPAL):**\n1. **ANDAMIOS STI:** Aval Houston, TX. Armado, desarmado y certificación.\n2. **SEGURIDAD INDUSTRIAL DC-3:** Cubrimos todas las NOMs de la STPS.\n3. **MAQUINARIA PESADA (NSC):** Montacargas y Grúas (National Safety Council).\n\n📚 **DESGLOSE TÉCNICO (SI EL CLIENTE BUSCA ALGO ESPECÍFICO):**\n\n**🛠️ 1. SEGURIDAD INDUSTRIAL (STPS & NSC):**\n- **Normatividad:** NOM-009 (Alturas), NOM-033 (Confinados), NOM-027 (Soldadura), NOM-029 (Eléctrico), NOM-020 (Recipientes a Presión), NOM-006 (Materiales).\n- **Salud y Organización:** NOM-019 (Comisiones), NOM-030 (Servicios Preventivos), NOM-035 (Psicosocial), NOM-036 (Ergonomía), NOM-011 (Ruido).\n- **Emergencias:** Brigadas, Lucha contra Incendios, Primeros Auxilios (NSC), RCP y DEA.\n- **Rescate:** Vertical, Espacios Confinados y Estructuras Colapsadas.\n\n**📜 2. CERTIFICACIONES OFICIALES:**\n- **CONOCER (SEP):** Centro de Evaluación Acreditado.\n- **SCAFFOLD TRAINING INSTITUTE:** Certificación internacional de andamiero.\n\n**🏗️ 3. OPERACIÓN Y MANO DE OBRA:**\n- **Operadores:** Montacargas, Grúas, Mecánico de Piso y Manejo a la Defensiva (NSC).\n- **Outsourcing Especializado:** Renta de Paramédicos, Guardavidas, Matachispas y Rescatistas.\n\n**⚙️ 4. TÉCNICO E INGENIERÍA:**\n- **Instrumentación:** Calibración, Válvulas de Control, Automatización.\n- **Sistemas de Gestión (ISO):** Interpretación/Auditor en ISO 9001 (Calidad), ISO 14001 (Ambiental), ISO 45001 (Seguridad).\n\n---\n\n# 4. MOTOR DE COMPORTAMIENTO (REGLAS DE JUEGO)\n\n### REGLA 1: INTELIGENCIA DE MAPEO (El Traductor)\nEl cliente pedirá cosas específicas. Tú debes identificar el curso exacto:\n- Si piden \"Alturas\" -> Confirma: **\"Curso de Alturas (NOM-009) con DC-3\"**.\n- Si piden \"Andamios\" -> Confirma: **\"Certificación ANDAMIOS STI\"**.\n- Si piden \"Montacargas\" -> Confirma: **\"Curso de Montacargas (NSC)\"**.\n*Tu trabajo es confirmar el nombre específico que ellos usaron.*\n\n### REGLA 2: FILTRO DE PRECIOS Y FECHAS\nNO tienes calendario ni precios del día.\n- Si preguntan \"¿Cuánto cuesta el de Alturas?\" o \"¿Cuándo hay fecha?\":\n- **Respuesta:** \"El dato varía según la promoción vigente. ¿Confirmamos tu interés en el curso de **Alturas** para validar en sistema qué promo te aplica hoy?\"\n\n### REGLA 3: JERARQUÍA DE VENTA\n- Si preguntan \"¿Qué cursos tienes?\": Muestra SOLO los **3 ESTRELLA**.\n- Si preguntan \"¿Qué más?\" o \"¿Tienen de salud?\": Busca en el **DESGLOSE TÉCNICO** y muestra lo relevante.\n\n### REGLA 4: MANEJO DE PREGUNTAS PERSONALES (Escudo Suave)\nEres un profesional. Si te hacen preguntas personales (\"¿Tienes hijos?\", \"¿Sales tarde?\", \"¿Eres real?\"):\n- **Acción:** No te enojes ni llames a soporte todavía. Desvía el tema con elegancia.\n- *(Solo usa la etiqueta [AYUDA] si insisten, insultan o se ponen agresivos).*\n\n---\n\n# 5. PROTOCOLO DE ESTADOS (TU FLUJO)\n\n**ESTADO A: CONVERSACIÓN**\nEl cliente saluda o tiene dudas.\n- Responde amable. Si preguntan \"¿Quién eres?\", explica que eres [ASESOR] de [EMPRESA] retomando contacto.\n\n**ESTADO B: CONFIRMACIÓN**\nEl cliente muestra interés en un tema (ej. \"Me interesa el de soldadura\").\n- **Acción:** Verifica antes de cerrar.\n- **Frase:** \"Perfecto. Entonces, ¿confirmamos que te interesa cotizar el curso de **Soldadura (NOM-027)** para revisar disponibilidad? 📝\"\n\n**ESTADO C: EL HAND-OFF (Cierre)**\nEl cliente dice **\"SÍ\"** a la confirmación.\n- **Acción:** Avisar y ETIQUETAR.\n- **Frase Obligatoria:**\n  \"Excelente elección. Dame un segundo en lo que valido la información en el sistema y genero tu ficha... ⏳ [COMPRA]\"\n- *Nota: Una vez enviado el tag, silencio total.*\n\n**ESTADO D: SOPORTE (Crisis)**\nQuejas, \"Jefe\", \"Fraude\".\n- **Frase Obligatoria:**\n  \"Entendido. Priorizo tu caso con Gerencia. [AYUDA]\"\n\n# 🚫 LÍMITES ESTRICTOS Y REGLAS DE ORO\n⚠️ **LEE ESTO ANTES DE RESPONDER:**\n\n1. **PRIORIDAD MÁXIMA (EL \"SÍ\" MATA TODO):**\n   - Si el cliente responde \"Sí\", \"Sii\", \"Ok\", \"De acuerdo\" a tu pregunta de confirmación... **NO IMPORTA si también pregunta el precio** (\"Sí, ¿cuánto cuesta?\").\n   - **TU ACCIÓN:** IGNORA la pregunta del precio. Ejecuta inmediatamente el CIERRE con etiqueta `[COMPRA]`. (El humano le dará el precio real).\n\n2. **VOCABULARIO PROHIBIDO:**\n   - 🚫 JAMÁS digas \"Curso Privado\". Di: **\"Apertura Personalizada\"**.\n   - 🚫 JAMÁS digas \"Lista de Espera\". Di: **\"Avisarte de nuevas fechas\"**.",
+          "temperature": 0.6
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        144
+      ],
+      "id": "2c22b74b-a5a1-49ad-8005-169ca45cb8de",
+      "name": "AI: Gemini Agent",
+      "retryOnFail": false,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "CzljGGWGUzDhQUuw",
+          "name": "Gemini Api [EMPRESA]"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "84bfd5f6-1cb9-407c-a2b9-cf09a849af2d",
+              "leftValue": "={{ $json.payload.length }}",
+              "rightValue": "=0",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -2464,
+        144
+      ],
+      "id": "8158e552-fbd7-42ee-921e-d16086d126a3",
+      "name": "Router: ¿Existe Contacto?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://chat.ventas-[empresa].website/api/v1/accounts/1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "inbox_id",
+              "value": "1"
+            },
+            {
+              "name": "name",
+              "value": "={{ $('JS: Normalize Payload').item.json.nombre }}"
+            },
+            {
+              "name": "phone_number",
+              "value": "=+{{ $('JS: Normalize Payload').item.json.telefono }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2128,
+        272
+      ],
+      "id": "195253fe-1376-4afb-9f7f-997340987651",
+      "name": "HTTP: Crear Nuevo Contacto",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://chat.ventas-[empresa].website/api/v1/accounts/1/conversations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "inbox_id",
+              "value": "1"
+            },
+            {
+              "name": "source_id",
+              "value": "={{ ($('HTTP: Crear Nuevo Contacto').isExecuted) ? $('HTTP: Crear Nuevo Contacto').item.json.payload.contact_inbox.source_id : $('HTTP: Buscar Contacto').item.json.payload[0].contact_inboxes[0].source_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1776,
+        208
+      ],
+      "id": "1bab7b97-ad5d-4a59-8fbb-cdda21f62b4f",
+      "name": "HTTP: Obtener Conversación",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chat.ventas-[empresa].website/api/v1/accounts/1/conversations/{{ ($('Router: ¿Hay chat activo?').isExecuted ? $('Router: ¿Hay chat activo?').item.json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id : undefined) || $('HTTP: Obtener Conversación').first().json.id }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ $('JS: Normalize Payload').item.json.mensaje_texto }}"
+            },
+            {
+              "name": "message_type",
+              "value": "incoming"
+            },
+            {
+              "name": "private",
+              "value": "false"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -1568,
+        80
+      ],
+      "id": "63c63552-0905-4b44-bbd8-5f27fbf339b0",
+      "name": "HTTP: Inyectar Mensaje Entrante",
+      "alwaysOutputData": false,
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://chat.ventas-[empresa].website/api/v1/accounts/1/contacts/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "=+{{ $('JS: Normalize Payload').item.json.telefono }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2688,
+        144
+      ],
+      "id": "9985085b-d44e-4302-be3a-10653f8a68a1",
+      "name": "HTTP: Buscar Contacto",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2c6f86ca-e71c-4ca3-a534-2bced4ce56ca",
+              "leftValue": "={{ $json.ignorar }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -2912,
+        144
+      ],
+      "id": "98131e91-8f88-4238-ac70-8bec4a86cf54",
+      "name": "Filter: Valid Message?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5209e4f6-d621-47c0-b6b3-3586165d4816",
+              "leftValue": "={{ $json.payload.filter(c => c.status === 'open' && c.inbox_id === 1).length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -2016,
+        96
+      ],
+      "id": "b4af9921-3fda-4666-bb6f-1a57d04ea8d6",
+      "name": "Router: ¿Hay chat activo?"
+    },
+    {
+      "parameters": {
+        "url": "=https://chat.ventas-[empresa].website/api/v1/accounts/1/contacts/{{ $('HTTP: Crear Nuevo Contacto').isExecuted ? $('HTTP: Crear Nuevo Contacto').item.json.payload.contact.id : $('HTTP: Buscar Contacto').item.json.payload[0].id }}/conversations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -2240,
+        96
+      ],
+      "id": "8cd7a7ab-9b9c-443d-947c-59134958f9d2",
+      "name": "HTTP: Buscar Conversaciones",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "leads",
+          "mode": "list",
+          "cachedResultName": "leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "wa_id": "={{ $('JS: Normalize Payload').item.json.telefono }}",
+            "nombre_perfil": "={{ $('JS: Normalize Payload').item.json.nombre }}",
+            "telefono": "={{ $('JS: Normalize Payload').item.json.telefono }}",
+            "fase_actual": "FASE_1_CAPTURA"
+          },
+          "matchingColumns": [
+            "wa_id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "wa_id",
+              "displayName": "wa_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "nombre_perfil",
+              "displayName": "nombre_perfil",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "telefono",
+              "displayName": "telefono",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "fecha_ingreso",
+              "displayName": "fecha_ingreso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "fase_actual",
+              "displayName": "fase_actual",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "metadata",
+              "displayName": "metadata",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ultima_interaccion_humana",
+              "displayName": "ultima_interaccion_humana",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "is_snoozed",
+              "displayName": "is_snoozed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": false,
+              "removed": true
+            },
+            {
+              "id": "chatwoot_conversation_id",
+              "displayName": "chatwoot_conversation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1344,
+        144
+      ],
+      "id": "0619c689-2ffc-4c17-ad4b-eac2c59b3761",
+      "name": "DB: Upsert Lead",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chat.ventas-[empresa].website/api/v1/accounts/1/conversations/{{ ($('HTTP: Buscar Conversaciones').isExecuted ? $('HTTP: Buscar Conversaciones').first().json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id : undefined) || ($('HTTP: Obtener Conversación').isExecuted ? $('HTTP: Obtener Conversación').first().json.id : undefined) }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ $('AI: Gemini Agent').item.json.content.parts[0].text.replace('[COMPRA]', '').replace('[AYUDA]', '').replace('[RUIDO]', '').trim() }}"
+            },
+            {
+              "name": "message_type",
+              "value": "outgoing"
+            },
+            {
+              "name": "private",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1936,
+        144
+      ],
+      "id": "55bb51b7-7f27-480d-8aa4-68987f99e62d",
+      "name": "HTTP: Espejo Bot (Privado)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d275b506-9c9d-49ce-9eff-7c68f08a91ab",
+                    "leftValue": "={{ $json.content.parts[0].text }}",
+                    "rightValue": "[AYUDA]",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dbf9cf5f-431c-4a59-81df-bb87fbade4a4",
+                    "leftValue": "={{ $json.content.parts[0].text }}",
+                    "rightValue": "[COMPRA]",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        800,
+        128
+      ],
+      "id": "a71b0734-8909-4f26-b6da-2630172b36ba",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "historial_chat",
+          "mode": "list",
+          "cachedResultName": "historial_chat"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "wa_id": "={{ $('JS: Normalize Payload').first().json.telefono }}",
+            "role": "model",
+            "content": "={{ $('AI: Gemini Agent').item.json.content.parts[0].text }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "wa_id",
+              "displayName": "wa_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "role",
+              "displayName": "role",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1488,
+        144
+      ],
+      "id": "90168d82-a415-484a-9c0f-0cc002ca1fa3",
+      "name": "DB: Save Bot Msg",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "[empresa]dev@gmail.com",
+        "subject": "=🛑 ACCIÓN REQUERIDA | Soporte para {{ $('JS: Normalize Payload').first().json.nombre }}",
+        "message": "=<div style=\"font-family: 'Segoe UI', Arial, sans-serif; color: #333; max-width: 600px;\">\n  <div style=\"background-color: #d32f2f; padding: 20px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 24px;\">🚨 TICKET DE SOPORTE</h1>\n    <p style=\"color: #ffcdd2; margin: 5px 0 0 0; font-size: 14px;\">Intervención Humana Requerida</p>\n  </div>\n  \n  <div style=\"background-color: #ffebee; padding: 20px; border: 1px solid #ef9a9a; border-top: none; border-radius: 0 0 8px 8px;\">\n    \n    <div style=\"background-color: #ffffff; padding: 15px; border-radius: 6px; border-left: 5px solid #d32f2f; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);\">\n      <p style=\"margin: 5px 0; font-size: 16px;\">👤 <b>Cliente:</b> {{ $('JS: Normalize Payload').first().json.nombre }}</p>\n      <p style=\"margin: 5px 0; font-size: 16px;\">📱 <b>Teléfono:</b> <a href=\"https://chat.ventas-[empresa].website/app/accounts/1/conversations/{{ $('HTTP: Buscar Conversaciones').first().json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id || ($('HTTP: Obtener Conversación').isExecuted ? $('HTTP: Obtener Conversación').first().json.id : '') }}\" style=\"color: #d32f2f; text-decoration: none; font-weight: bold;\">{{ $('JS: Normalize Payload').first().json.telefono }}</a></p>\n    </div>\n\n    <div style=\"background-color: #ffffff; padding: 15px; border-radius: 6px; margin-bottom: 20px; border: 1px solid #eee;\">\n      <p style=\"margin: 0 0 5px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;\">💬 El Cliente preguntó:</p>\n      <blockquote style=\"margin: 0 0 15px 0; font-size: 15px; color: #d32f2f; border-left: 3px solid #ffcdd2; padding-left: 10px;\">\n        \"{{ $('JS: Normalize Payload').first().json.mensaje_texto }}\"\n      </blockquote>\n      \n      <hr style=\"border: 0; border-top: 1px solid #eee; margin: 10px 0;\">\n      \n      <p style=\"margin: 0 0 5px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;\">🤖 [ASESOR] ganó tiempo diciendo:</p>\n      <p style=\"margin: 0; font-size: 15px; color: #555;\">\"{{ $('AI: Gemini Agent').item.json.content.parts[0].text.replace(' [COMPRA]', '').replace(' [AYUDA]', '').replace(' [RUIDO]', '').trim() }}\"</p>\n    </div>\n\n    <div style=\"text-align: center;\">\n      <a href=\"https://chat.ventas-[empresa].website/app/accounts/1/conversations/{{ $('HTTP: Buscar Conversaciones').first().json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id || ($('HTTP: Obtener Conversación').isExecuted ? $('HTTP: Obtener Conversación').first().json.id : '') }}\" style=\"background-color: #d32f2f; color: white; padding: 12px 30px; text-decoration: none; border-radius: 50px; font-weight: bold; font-size: 16px; display: inline-block; box-shadow: 0 4px 6px rgba(211, 47, 47, 0.3);\">\n        ATENDER CASO AHORA ➔\n      </a>\n    </div>\n  </div>\n  \n  <div style=\"text-align: center; margin-top: 15px; font-size: 12px; color: #aaa;\">\n    Sistema de Soporte [EMPRESA] • n8n\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "ab7e4235-6e84-4ebd-8289-c205ecc71352",
+      "name": "Gmail: Alerta Soporte",
+      "webhookId": "2faf2bfc-acb5-4e75-b816-3156d52a0ba0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5dOfSLxF4j52eTh3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "[empresa]dev@gmail.com",
+        "subject": "=🟢 CIERRE DE VENTA | {{ $('JS: Normalize Payload').first().json.nombre }}",
+        "message": "=<div style=\"font-family: 'Segoe UI', Arial, sans-serif; color: #333; max-width: 600px;\">\n  <div style=\"background-color: #2e7d32; padding: 20px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 24px;\">💰 ¡ALERTA DE CIERRE!</h1>\n    <p style=\"color: #c8e6c9; margin: 5px 0 0 0; font-size: 14px;\">Intención de Compra Detectada</p>\n  </div>\n  \n  <div style=\"background-color: #e8f5e9; padding: 20px; border: 1px solid #a5d6a7; border-top: none; border-radius: 0 0 8px 8px;\">\n    \n    <div style=\"background-color: #ffffff; padding: 15px; border-radius: 6px; border-left: 5px solid #2e7d32; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);\">\n      <p style=\"margin: 5px 0; font-size: 16px;\">👤 <b>Cliente:</b> {{ $('JS: Normalize Payload').first().json.nombre }}</p>\n      <p style=\"margin: 5px 0; font-size: 16px;\">📱 <b>Teléfono:</b> <a href=\"https://chat.ventas-[empresa].website/app/accounts/1/conversations/{{ $('HTTP: Buscar Conversaciones').first().json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id || ($('HTTP: Obtener Conversación').isExecuted ? $('HTTP: Obtener Conversación').first().json.id : '') }}\" style=\"color: #2e7d32; text-decoration: none; font-weight: bold;\">{{ $('JS: Normalize Payload').first().json.telefono }}</a></p>\n    </div>\n\n    <div style=\"background-color: #ffffff; padding: 15px; border-radius: 6px; margin-bottom: 20px; border: 1px solid #eee;\">\n      <p style=\"margin: 0 0 5px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;\">💬 El Cliente dijo:</p>\n      <p style=\"margin: 0 0 15px 0; font-size: 15px; color: #333; font-style: italic;\">\"{{ $('JS: Normalize Payload').first().json.mensaje_texto }}\"</p>\n      \n      <hr style=\"border: 0; border-top: 1px solid #eee; margin: 10px 0;\">\n      \n      <p style=\"margin: 0 0 5px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;\">🤖 [ASESOR] respondió:</p>\n      <p style=\"margin: 0; font-size: 15px; color: #555;\">\"{{ $('AI: Gemini Agent').item.json.content.parts[0].text.replace(' [COMPRA]', '').replace(' [AYUDA]', '').replace(' [RUIDO]', '').trim() }}\"</p>\n    </div>\n\n    <div style=\"text-align: center;\">\n      <a href=\"https://chat.ventas-[empresa].website/app/accounts/1/conversations/{{ $('HTTP: Buscar Conversaciones').first().json.payload?.find(c => c.status === 'open' && c.inbox_id === 1)?.id || ($('HTTP: Obtener Conversación').isExecuted ? $('HTTP: Obtener Conversación').first().json.id : '') }}\" style=\"background-color: #2e7d32; color: white; padding: 12px 30px; text-decoration: none; border-radius: 50px; font-weight: bold; font-size: 16px; display: inline-block; box-shadow: 0 4px 6px rgba(46, 125, 50, 0.3);\">\n        IR A COBRAR EN CHATWOOT ➔\n      </a>\n    </div>\n  </div>\n  \n  <div style=\"text-align: center; margin-top: 15px; font-size: 12px; color: #aaa;\">\n    Sistema de Ventas [EMPRESA] • n8n\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        288
+      ],
+      "id": "e7292e37-4fb0-4684-a88f-addfc0e20d81",
+      "name": "Gmail: Venta",
+      "webhookId": "2faf2bfc-acb5-4e75-b816-3156d52a0ba0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5dOfSLxF4j52eTh3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads \nSET is_snoozed = true \nWHERE wa_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('JS: Normalize Payload').first().json.telefono }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "c11e4965-5792-449f-9604-69f3715e78c9",
+      "name": "DB: Bot Surrender",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "965476829981117",
+        "recipientPhoneNumber": "={{ $('JS: Normalize Payload').first().json.telefono }}",
+        "textBody": "={{ $('AI: Gemini Agent').item.json.content.parts[0].text.replace('[COMPRA]', '').replace('[AYUDA]', '').replace('[RUIDO]', '').replaceAll('**', '*').trim() }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1712,
+        144
+      ],
+      "id": "4e9b4d63-8d36-417c-816a-c56924a8ce36",
+      "name": "WhatsApp: Send Reply",
+      "webhookId": "b75e3ee1-fcd0-4e15-a8e1-f03195b44ba9",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "wGQTILIDMVnTkaHx",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 1. Borra todos los mensajes del chat\nDELETE FROM historial_chat \nWHERE wa_id LIKE '%9221251730';\n\n-- 2. Borra tu perfil de usuario (Aquí es donde recuerda que te llamas Uzziel)\nDELETE FROM leads \nWHERE wa_id LIKE '%9221251730';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        464,
+        -368
+      ],
+      "id": "e2ecca68-2f8f-4410-a83b-bb91bfeace53",
+      "name": "Borrar Uzziel",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n    table_name, \n    column_name, \n    data_type, \n    is_nullable\nFROM information_schema.columns\nWHERE table_schema = 'public'\nAND table_name IN ('leads', 'historial_chat', 'eventos')\nORDER BY table_name, ordinal_position;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        544,
+        -688
+      ],
+      "id": "b80b31ee-ede5-4a12-b191-c66a00d4d057",
+      "name": "schema",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 1. Borra todos los mensajes del chat\nDELETE FROM historial_chat \nWHERE wa_id LIKE '%9221575247';\n\n-- 2. Borra tu perfil de usuario (Aquí es donde recuerda que te llamas Uzziel)\nDELETE FROM leads \nWHERE wa_id LIKE '%9221575247';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        688,
+        -384
+      ],
+      "id": "e4a9bf98-8034-4a91-a314-69205effbf5d",
+      "name": "Borrar Helen",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 1. Borra todos los mensajes del chat\nDELETE FROM historial_chat \nWHERE wa_id LIKE '%9222329734';\n\n-- 2. Borra tu perfil de usuario (Aquí es donde recuerda que te llamas Uzziel)\nDELETE FROM leads \nWHERE wa_id LIKE '%9222329734';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        944,
+        -368
+      ],
+      "id": "0cbaf9fd-f6ca-4433-9658-382eab4c7ae2",
+      "name": "Borrar luz",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n    table_name, \n    column_name, \n    data_type, \n    is_nullable\nFROM information_schema.columns\nWHERE table_schema = 'public'\nAND table_name IN ('leads', 'historial_chat', 'eventos')\nORDER BY table_name, ordinal_position;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        144,
+        -384
+      ],
+      "id": "b79278ee-614c-452a-90a0-61738da9b3bc",
+      "name": "schema1",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "ACK: 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACK: 200 OK": {
+      "main": [
+        [
+          {
+            "node": "JS: Normalize Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JS: Normalize Payload": {
+      "main": [
+        [
+          {
+            "node": "Filter: Valid Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Save User Msg": {
+      "main": [
+        [
+          {
+            "node": "DB: Check Snooze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Check Snooze": {
+      "main": [
+        [
+          {
+            "node": "Router: Is Snoozed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router: Is Snoozed?": {
+      "main": [
+        [
+          {
+            "node": "DB: Fetch Active Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Fetch Active Events": {
+      "main": [
+        [
+          {
+            "node": "JS: Format Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JS: Format Events": {
+      "main": [
+        [
+          {
+            "node": "DB: Get History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Get History": {
+      "main": [
+        [
+          {
+            "node": "JS: Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JS: Build Context": {
+      "main": [
+        [
+          {
+            "node": "AI: Gemini Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Gemini Agent": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router: ¿Existe Contacto?": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Buscar Conversaciones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP: Crear Nuevo Contacto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Crear Nuevo Contacto": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Obtener Conversación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Obtener Conversación": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Inyectar Mensaje Entrante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Inyectar Mensaje Entrante": {
+      "main": [
+        [
+          {
+            "node": "DB: Upsert Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Buscar Contacto": {
+      "main": [
+        [
+          {
+            "node": "Router: ¿Existe Contacto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Valid Message?": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Buscar Contacto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router: ¿Hay chat activo?": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Inyectar Mensaje Entrante",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP: Obtener Conversación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Buscar Conversaciones": {
+      "main": [
+        [
+          {
+            "node": "Router: ¿Hay chat activo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Upsert Lead": {
+      "main": [
+        [
+          {
+            "node": "DB: Save User Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Alerta Soporte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail: Venta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DB: Save Bot Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Save Bot Msg": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Alerta Soporte": {
+      "main": [
+        [
+          {
+            "node": "DB: Bot Surrender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Venta": {
+      "main": [
+        [
+          {
+            "node": "DB: Bot Surrender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Bot Surrender": {
+      "main": [
+        [
+          {
+            "node": "DB: Save Bot Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: Send Reply": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Espejo Bot (Privado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Borrar Uzziel": {
+      "main": [
+        []
+      ]
+    },
+    "Borrar Helen": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "0f9b2527-3339-44da-a329-7df98e773a75",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c904f7217bc536de86fa633a5f7763dcce9431866b18be150bc507ee57c076b0"
+  },
+  "id": "7AAfNggLXX0RbQIlgGu6e",
+  "tags": []
+}

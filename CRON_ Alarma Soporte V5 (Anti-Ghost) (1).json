@@ -1,0 +1,383 @@
+{
+  "name": "CRON: Alarma Soporte V5 (Anti-Ghost)",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH UltimoMensajeChat AS (\n    -- Obtenemos el mensaje más reciente registrado en la base de datos (sea User o Bot)\n    SELECT DISTINCT ON (wa_id)\n        wa_id,\n        content,\n        created_at\n    FROM historial_chat\n    ORDER BY wa_id, created_at DESC\n)\nSELECT\n    l.wa_id,\n    l.nombre_perfil,\n    msg.content as ultimo_mensaje,\n    -- Calculamos cuánto tiempo ha pasado desde ese mensaje\n    ROUND(EXTRACT(EPOCH FROM (NOW() - msg.created_at))/60) as minutos_esperando\nFROM leads l\nJOIN UltimoMensajeChat msg ON l.wa_id = msg.wa_id\nWHERE\n    -- 1. El Bot está apagado (Hay un ticket abierto)\n    l.is_snoozed = true\n    \n    -- 2. \"LA PELOTA ESTÁ EN TU CANCHA\":\n    -- El último mensaje del chat es MÁS NUEVO que tu última intervención humana.\n    -- (O sea, el cliente escribió o el bot generó el ticket DESPUÉS de que tú hablaras).\n    AND msg.created_at > COALESCE(l.ultima_interaccion_humana, '2000-01-01')\n    \n    -- 3. Tiempo de Tolerancia (30 mins)\n    -- Si han pasado más de 30 mins desde que te dejaron la pelota... ¡ALARMA!\n    AND msg.created_at < NOW() - INTERVAL '5 minutes';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.2,
+      "position": [
+        -128,
+        928
+      ],
+      "id": "01af5a7c-1bb0-418b-a83f-d36689e4708b",
+      "name": "DB: Buscar Tickets",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        320,
+        928
+      ],
+      "id": "659d07ea-d0f7-42a8-8379-4346b99292bc",
+      "name": "Split: Uno por Uno"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET is_snoozed = false WHERE wa_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $json.wa_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.2,
+      "position": [
+        768,
+        704
+      ],
+      "id": "c50eae50-3b3d-41d4-9ddc-65b8d7f8cb00",
+      "name": "DB: Despertar Bot",
+      "credentials": {
+        "postgres": {
+          "id": "Enh4NrmyZUHEp2f2",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "[empresa]dev@gmail.com",
+        "subject": "=🔴 CRÍTICO: Bot Reactivado | {{ $('Split: Uno por Uno').item.json.nombre_perfil }} abandonado",
+        "message": "=<div style=\"font-family: Arial, sans-serif; max-width: 600px;\">\n  <div style=\"background-color: #c62828; padding: 20px; color: white; text-align: center; border-radius: 8px 8px 0 0;\">\n    <h1>🤖 BOT REACTIVADO</h1>\n    <p>Ticket abandonado por +60 minutos</p>\n  </div>\n  <div style=\"padding: 20px; border: 1px solid #c62828; border-top: none;\">\n    <p>El cliente <b>{{ $('Split: Uno por Uno').item.json.nombre_perfil }}</b> esperó <b>{{ $('Split: Uno por Uno').item.json.minutos_esperando }} minutos</b> sin respuesta humana.</p>\n    <p style=\"background-color: #ffebee; padding: 10px; border-radius: 5px;\">⚠️ <b>Acción tomada:</b> Se ha reactivado a [ASESOR] (Bot) para que atienda si el cliente vuelve a escribir.</p>\n    <p><i>Por favor revisa Chatwoot lo antes posible.</i></p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        992,
+        704
+      ],
+      "id": "0ad0bf7a-19f3-46e3-9d62-5e774b9552e1",
+      "name": "Gmail: Alerta ROJA",
+      "webhookId": "078d3da1-009c-4f86-a0ab-2c3d43f090ae",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5dOfSLxF4j52eTh3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://chat.ventas-[empresa].website/api/v1/accounts/1/contacts/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "=+{{ $('Split: Uno por Uno').item.json.wa_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        768,
+        960
+      ],
+      "id": "e0a9fbe9-8c37-4b84-ba65-09eadb069388",
+      "name": "Chatwoot: Buscar ID",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://chat.ventas-[empresa].website/api/v1/accounts/1/contacts/{{ $json.payload.find(c => c.phone_number.includes($('Split: Uno por Uno').item.json.wa_id))?.id }}/conversations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        992,
+        944
+      ],
+      "id": "985ea94b-8d38-4347-bbb2-1ed4377050ac",
+      "name": "Chatwoot: Get Conv",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RDrG1ohDqdXVryQa",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "[empresa]dev@gmail.com",
+        "subject": "=⏳ TICKET PENDIENTE | {{ $('Split: Uno por Uno').item.json.nombre_perfil }} ({{ $('Split: Uno por Uno').item.json.minutos_esperando }} min)",
+        "message": "=<div style=\"font-family: Arial, sans-serif; max-width: 600px;\">\n  <div style=\"background-color: #ef6c00; padding: 20px; color: white; text-align: center; border-radius: 8px 8px 0 0;\">\n    <h1>⏳ ATENCIÓN REQUERIDA</h1>\n    <p>El cliente espera respuesta humana</p>\n  </div>\n  <div style=\"padding: 20px; border: 1px solid #ef6c00; border-top: none;\">\n    <p><b>Cliente:</b> {{ $('Split: Uno por Uno').item.json.nombre_perfil }}</p>\n    <p><b>Tiempo esperando:</b> {{ $('Split: Uno por Uno').item.json.minutos_esperando }} min</p>\n    <p><i>El bot sigue en pausa esperando tu intervención.</i></p>\n    <center>\n      <a href=\"https://chat.ventas-[empresa].website/app/accounts/1/conversations/{{ $json.payload.find(c => c.status === 'open')?.id || $json.payload[0].id }}\" style=\"background-color: #ef6c00; color: white; padding: 10px 20px; text-decoration: none; border-radius: 20px;\">RESPONDER AHORA</a>\n    </center>\n  </div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        928
+      ],
+      "id": "baac038e-207d-4c0d-bb2b-30c5b9714cf1",
+      "name": "Gmail: Alerta Naranja",
+      "webhookId": "a720ef0c-6d98-4f97-bfe7-4d3dd7995dba",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5dOfSLxF4j52eTh3",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        928
+      ],
+      "id": "cad213a9-24ff-4b1c-98bb-1cd6aca0e486",
+      "name": "Cada 10 min"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "check-time",
+              "leftValue": "={{ $json.minutos_esperando }}",
+              "rightValue": 30,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        544,
+        928
+      ],
+      "id": "2ccf6ff4-8a7f-4995-a863-ce8a13c42ca9",
+      "name": "¿Es Crítico (>30m)?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "06059293-68f7-4638-9279-7a5525539e60",
+              "leftValue": "={{ $json.wa_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        96,
+        928
+      ],
+      "id": "d0c8f8bf-bba4-47e0-826e-fcf9443f6b14",
+      "name": "Check: ¿Hay Datos?"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "DB: Buscar Tickets": {
+      "main": [
+        [
+          {
+            "node": "Check: ¿Hay Datos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split: Uno por Uno": {
+      "main": [
+        [],
+        [
+          {
+            "node": "¿Es Crítico (>30m)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB: Despertar Bot": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Alerta ROJA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Alerta ROJA": {
+      "main": [
+        [
+          {
+            "node": "Split: Uno por Uno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chatwoot: Buscar ID": {
+      "main": [
+        [
+          {
+            "node": "Chatwoot: Get Conv",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chatwoot: Get Conv": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Alerta Naranja",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Alerta Naranja": {
+      "main": [
+        [
+          {
+            "node": "Split: Uno por Uno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cada 10 min": {
+      "main": [
+        [
+          {
+            "node": "DB: Buscar Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es Crítico (>30m)?": {
+      "main": [
+        [
+          {
+            "node": "DB: Despertar Bot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chatwoot: Buscar ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check: ¿Hay Datos?": {
+      "main": [
+        [
+          {
+            "node": "Split: Uno por Uno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "80251129-bc7e-4069-aa3d-11fe58460981",
+  "meta": {
+    "instanceId": "c904f7217bc536de86fa633a5f7763dcce9431866b18be150bc507ee57c076b0"
+  },
+  "id": "JmftG7c8NxYRyWVR2fuGL",
+  "tags": []
+}
